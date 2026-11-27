@@ -9,6 +9,8 @@
 #   .\rodar_testes_MOA_completo.ps1 -MaxInstancias 5000              # teste rápido
 #   .\rodar_testes_MOA_completo.ps1 -SomentePrequential
 #   .\rodar_testes_MOA_completo.ps1 -SomenteConverter                # só gera os .arff
+#   .\rodar_testes_MOA_completo.ps1 -Bases Transactions,Actors -SomentePrequential -Normalizar
+#                                      # protocolo do artigo IECON; depois rode avaliar_artigo.py
 # ========================================
 
 param(
@@ -22,7 +24,8 @@ param(
     [switch]$SomenteDelayed,
     [switch]$SomenteConverter,
     [switch]$ReconverterArff,         # força regerar os .arff a partir dos .csv
-    [switch]$RemoverTimeStep          # remove a coluna "Time step" dos atributos
+    [switch]$RemoverTimeStep,         # remove a coluna "Time step" dos atributos
+    [switch]$Normalizar               # normaliza atributos para [0,1] (MinMax), como no artigo
 )
 
 $ErrorActionPreference = "Stop"
@@ -126,7 +129,9 @@ $CLASSPATH = $cpEntries -join ";"
 function Convert-BaseParaArff {
     param($Dataset)
     $csv  = Join-Path $BASES_DIR $Dataset.csv
-    $sufixo = if ($RemoverTimeStep) { "_semTimeStep" } else { "" }
+    $sufixo = ""
+    if ($RemoverTimeStep) { $sufixo += "_semTimeStep" }
+    if ($Normalizar)      { $sufixo += "_minmax" }
     $arff = Join-Path $ARFF_DIR ("{0}{1}.arff" -f [IO.Path]::GetFileNameWithoutExtension($Dataset.csv), $sufixo)
 
     $precisa = $ReconverterArff -or !(Test-Path $arff) -or ((Get-Item $csv).LastWriteTime -gt (Get-Item $arff).LastWriteTime)
@@ -134,6 +139,7 @@ function Convert-BaseParaArff {
         Write-Host "  Convertendo $($Dataset.csv) -> $(Split-Path -Leaf $arff)..." -ForegroundColor Gray
         $convArgs = @($CONVERSOR, $csv, $arff)
         if ($RemoverTimeStep) { $convArgs += "--remover-time-step" }
+        if ($Normalizar)      { $convArgs += "--minmax" }
         & $PYTHON_CMD @convArgs | ForEach-Object { Write-Host "    $_" -ForegroundColor Gray }
         if ($LASTEXITCODE -ne 0) { throw "Falha ao converter $csv" }
     }
@@ -276,7 +282,7 @@ foreach ($dataset in $DATASETS) {
             $metricas = Join-Path $outputDir "metricas_$($learner.name).csv"
             $predicoes = Join-Path $outputDir "pred_$($learner.name).csv"
 
-            $task = "EvaluatePrequential -l $($learner.class) -s (ArffFileStream -f $datasetFile) -e $EVALUATOR -f $FrequenciaAmostra$limite -d $metricas -o $predicoes"
+            $task = "EvaluatePrequential -l $($learner.class) -s (ArffFileStream -f $datasetFile) -e $EVALUATOR -f $FrequenciaAmostra$limite -d $metricas -o $predicoes -r"
 
             $ok = Execute-MOATask -TaskCommand $task -OutputFiles @($metricas, $predicoes) `
                 -DatasetName $datasetName -LearnerName $learner.name `
@@ -300,7 +306,7 @@ foreach ($dataset in $DATASETS) {
                 $metricas = Join-Path $outputDir "metricas_$($learner.name)_delayed$delayNumber.csv"
                 $predicoes = Join-Path $outputDir "pred_$($learner.name)_delayed$delayNumber.csv"
 
-                $task = "EvaluatePrequentialDelayed -l $($learner.class) -s (ArffFileStream -f $datasetFile) -k $delay -e $EVALUATOR -f $FrequenciaAmostra$limite -d $metricas -o $predicoes"
+                $task = "EvaluatePrequentialDelayed -l $($learner.class) -s (ArffFileStream -f $datasetFile) -k $delay -e $EVALUATOR -f $FrequenciaAmostra$limite -d $metricas -o $predicoes -r"
 
                 $ok = Execute-MOATask -TaskCommand $task -OutputFiles @($metricas, $predicoes) `
                     -DatasetName $datasetName -LearnerName $learner.name `
@@ -342,4 +348,4 @@ foreach ($dataset in $DATASETS) {
 Write-Host ("`n" + ("=" * 60)) -ForegroundColor Green
 Write-Host "Testes executados: $totalIniciados | com erro: $totalErros" -ForegroundColor White
 Write-Host (("=" * 60) + "`n") -ForegroundColor Green
-Write-Host "metricas_*.csv = métricas por janela (-d) | pred_*.csv = predição,classe real por instância (-o)" -ForegroundColor Cyan
+Write-Host "metricas_*.csv = métricas por janela (-d) | pred_*.csv = predição,classe real,prob. classe 0,prob. classe 1 por instância (-o -r)" -ForegroundColor Cyan

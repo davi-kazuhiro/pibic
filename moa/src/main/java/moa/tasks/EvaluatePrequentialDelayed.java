@@ -123,6 +123,10 @@ public class EvaluatePrequentialDelayed extends ClassificationMainTask {
     public FileOption outputPredictionFileOption = new FileOption("outputPredictionFile", 'o',
             "File to append output predictions to.", null, "pred", true);
 
+    public FlagOption outputProbabilitiesOption = new FlagOption("outputProbabilities", 'r',
+            "Also write the normalized class probabilities to the prediction file "
+            + "(each line becomes: predicted,true,p_0,...,p_{c-1}).");
+
     //New for prequential method DEPRECATED
     public IntOption widthOption = new IntOption("width",
             'w', "Size of Window", 1000);
@@ -264,8 +268,8 @@ public class EvaluatePrequentialDelayed extends ClassificationMainTask {
                 // Output prediction
                 if (outputPredictionFile != null) {
                     int trueClass = (int) ((Instance) currentInst.getData()).classValue();
-                    outputPredictionResultStream.println(Utils.maxIndex(prediction) + "," + (
-                     ((Instance) testInst.getData()).classIsMissing() == true ? " ? " : trueClass));
+                    outputPredictionResultStream.println(EvaluatePrequential.formatPrediction(prediction,
+                            (Instance) testInst.getData(), trueClass, this.outputProbabilitiesOption.isSet()));
                 }
                 evaluator.addResult(testInst, prediction);
                 

@@ -42,6 +42,7 @@ import moa.learners.Learner;
 import moa.options.ClassOption;
 
 import com.github.javacliparser.FileOption;
+import com.github.javacliparser.FlagOption;
 import com.github.javacliparser.FloatOption;
 import com.github.javacliparser.IntOption;
 import moa.streams.ExampleStream;
@@ -99,6 +100,10 @@ public class EvaluatePrequential extends ClassificationMainTask implements Capab
 
     public FileOption outputPredictionFileOption = new FileOption("outputPredictionFile", 'o',
             "File to append output predictions to.", null, "pred", true);
+
+    public FlagOption outputProbabilitiesOption = new FlagOption("outputProbabilities", 'r',
+            "Also write the normalized class probabilities to the prediction file "
+            + "(each line becomes: predicted,true,p_0,...,p_{c-1}).");
 
     //New for prequential method DEPRECATED
     public IntOption widthOption = new IntOption("width",
@@ -200,8 +205,8 @@ public class EvaluatePrequential extends ClassificationMainTask implements Capab
             // Output prediction
             if (outputPredictionFile != null) {
                 int trueClass = (int) ((Instance) trainInst.getData()).classValue();
-                outputPredictionResultStream.println(Utils.maxIndex(prediction) + "," + (
-                 ((Instance) testInst.getData()).classIsMissing() == true ? " ? " : trueClass));
+                outputPredictionResultStream.println(formatPrediction(prediction, (Instance) testInst.getData(),
+                        trueClass, this.outputProbabilitiesOption.isSet()));
             }
 
             //evaluator.addClassificationAttempt(trueClass, prediction, testInst.weight());
@@ -279,5 +284,44 @@ public class EvaluatePrequential extends ClassificationMainTask implements Capab
             return new ImmutableCapabilities(Capability.VIEW_STANDARD, Capability.VIEW_LITE);
         else
             return new ImmutableCapabilities(Capability.VIEW_STANDARD);
+    }
+
+    /**
+     * Formats one line of the prediction file: "predicted,true" and, when
+     * withProbabilities is set, the class votes normalized to sum to 1
+     * (uniform when the learner gives no votes yet).
+     */
+    static String formatPrediction(double[] votes, Instance instance, int trueClass, boolean withProbabilities) {
+        StringBuilder line = new StringBuilder();
+        line.append(Utils.maxIndex(votes)).append(',');
+        line.append(instance.classIsMissing() ? " ? " : String.valueOf(trueClass));
+        if (withProbabilities) {
+            int numClasses = instance.numClasses();
+            double[] v = new double[numClasses];
+            double sum = 0.0;
+            int numInfinite = 0;
+            for (int i = 0; i < numClasses && i < votes.length; i++) {
+                // NaN or negative votes carry no mass
+                v[i] = (Double.isNaN(votes[i]) || votes[i] < 0.0) ? 0.0 : votes[i];
+                if (Double.isInfinite(v[i])) {
+                    numInfinite++;
+                } else {
+                    sum += v[i];
+                }
+            }
+            for (int i = 0; i < numClasses; i++) {
+                double p;
+                if (numInfinite > 0) {
+                    // e.g. a naive Bayes leaf overflowing: the infinite votes share all the mass
+                    p = Double.isInfinite(v[i]) ? 1.0 / numInfinite : 0.0;
+                } else if (sum > 0.0) {
+                    p = v[i] / sum;
+                } else {
+                    p = 1.0 / numClasses;
+                }
+                line.append(',').append(p);
+            }
+        }
+        return line.toString();
     }
 }
